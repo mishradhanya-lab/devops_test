@@ -1,0 +1,75 @@
+version: '3.9'
+
+services:
+
+  # ── MySQL Database ────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: autoconfig-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: autoconfig123
+      MYSQL_DATABASE: autoconfig
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - autoconfig-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pautoconfig123"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # ── Java Spring Boot Backend ──────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: autoconfig-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: autoconfig
+      DB_USER: root
+      DB_PASSWORD: autoconfig123
+    ports:
+      - "8080:8080"
+    networks:
+      - autoconfig-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+
+  # ── React Frontend ────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:8080/api
+    container_name: autoconfig-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    networks:
+      - autoconfig-net
+
+volumes:
+  mysql-data:
+
+networks:
+  autoconfig-net:
+    driver: bridge
